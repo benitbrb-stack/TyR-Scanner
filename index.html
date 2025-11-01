@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Ricerca Coupon</title>
+<script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+<style>
+  body {
+    background-color: #000;
+    color: #eee;
+    font-family: Arial, sans-serif;
+    text-align: center;
+    margin: 0;
+    padding: 20px;
+  }
+  h1 {
+    color: #ffa500;
+  }
+  input, button {
+    padding: 10px;
+    margin: 10px;
+    border-radius: 8px;
+    border: none;
+    font-size: 16px;
+  }
+  input[type="file"], input[type="text"] {
+    background-color: #222;
+    color: #fff;
+  }
+  #scanBtn {
+    background-color: #ff8800;
+    color: white;
+  }
+  #searchBtn, #clearBtn {
+    background-color: #555;
+    color: white;
+  }
+  #removeCsvBtn {
+    background-color: #777;
+    color: white;
+    display: block;
+    margin: 0 auto;
+  }
+  #result {
+    margin-top: 20px;
+    font-size: 18px;
+  }
+  #whatsappBtn {
+    display: none;
+    background-color: #25D366;
+    color: white;
+    font-weight: bold;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+  }
+  #whatsappBtn img {
+    width: 20px;
+    height: 20px;
+  }
+  #reader {
+    width: 300px;
+    margin: 20px auto;
+    display: none;
+  }
+  .box {
+    background-color: #111;
+    border-radius: 10px;
+    padding: 15px;
+    margin-bottom: 20px;
+    display: inline-block;
+    text-align: left;
+  }
+</style>
+</head>
+<body>
+  <h1>Ricerca Coupon</h1>
+
+  <div class="box">
+    <p><b>1)</b> Carica il file CSV dell'inventario (prima riga: intestazioni).</p>
+    <input type="file" id="csvFile" accept=".csv"><br>
+    <button id="removeCsvBtn">Rimuovi CSV</button>
+    <p>Formato atteso: <code>coupon,posizione,ripiano,cliente</code></p>
+    <p id="csvStatus">Nessun file caricato.</p>
+  </div>
+
+  <div class="box">
+    <p><b>2)</b> Cerca il coupon manualmente o usa lo scanner QR.</p>
+    <input type="text" id="searchInput" placeholder="Inserisci numero coupon...">
+    <button id="searchBtn">Cerca</button>
+    <button id="scanBtn">Scansiona QR</button>
+    <button id="clearBtn">Pulisci</button>
+    <div id="reader"></div>
+    <div id="result"></div>
+    <button id="whatsappBtn">
+      <img src="https://upload.wikimedia.org/wikipedia/commons/6/6b/WhatsApp.svg" alt="WhatsApp">Condividi su WhatsApp
+    </button>
+  </div>
+
+  <p style="font-size:13px; color:#aaa; max-width:400px; margin:auto;">
+    Il messaggio WhatsApp conterrà <b>solo</b> Coupon, Posizione e Ripiano.<br>
+    Il file CSV viene salvato nel browser finché non lo rimuovi manualmente.
+  </p>
+
+<script>
+let coupons = [];
+const fileInput = document.getElementById('csvFile');
+const csvStatus = document.getElementById('csvStatus');
+const removeCsvBtn = document.getElementById('removeCsvBtn');
+const searchInput = document.getElementById('searchInput');
+const resultDiv = document.getElementById('result');
+const whatsappBtn = document.getElementById('whatsappBtn');
+const readerDiv = document.getElementById('reader');
+let html5QrCode;
+
+// --- Ricarica CSV salvato ---
+if (localStorage.getItem('csvData')) {
+  coupons = JSON.parse(localStorage.getItem('csvData'));
+  csvStatus.textContent = "File CSV caricato da memoria.";
+}
+
+// --- Legge CSV ---
+fileInput.addEventListener('change', function(e) {
+  const file = e.target.files[0];
+  const reader = new FileReader();
+  reader.onload = function(event) {
+    const lines = event.target.result.split('\n').map(l => l.trim()).filter(l => l);
+    const header = lines.shift();
+    coupons = lines.map(line => line.split(','));
+    localStorage.setItem('csvData', JSON.stringify(coupons));
+    csvStatus.textContent = "File CSV caricato e salvato!";
+  };
+  reader.readAsText(file);
+});
+
+// --- Rimuovi CSV ---
+removeCsvBtn.addEventListener('click', () => {
+  localStorage.removeItem('csvData');
+  coupons = [];
+  csvStatus.textContent = "Nessun file caricato.";
+});
+
+// --- Cerca manualmente ---
+document.getElementById('searchBtn').addEventListener('click', function() {
+  const query = searchInput.value.trim();
+  cercaCoupon(query);
+});
+
+// --- Scansione QR ---
+document.getElementById('scanBtn').addEventListener('click', function() {
+  if (readerDiv.style.display === "none") {
+    readerDiv.style.display = "block";
+    html5QrCode = new Html5Qrcode("reader");
+    html5QrCode.start(
+      { facingMode: "environment" },
+      { fps: 10, qrbox: 250 },
+      qrCodeMessage => {
+        html5QrCode.stop();
+        readerDiv.style.display = "none";
+        searchInput.value = qrCodeMessage;
+        cercaCoupon(qrCodeMessage);
+      }
+    ).catch(err => {
+      alert("Errore avvio fotocamera: " + err);
+    });
+  } else {
+    readerDiv.style.display = "none";
+    html5QrCode.stop();
+  }
+});
+
+// --- Funzione di ricerca ---
+function cercaCoupon(numero) {
+  if (!numero) return alert("Inserisci o scansiona un numero coupon!");
+  const found = coupons.find(row => row[0].trim() === numero);
+  let message = "";
+
+  if (found) {
+    const [coupon, posizione, ripiano] = found;
+    message = `Coupon: ${coupon}\nPosizione: ${posizione}\nRipiano: ${ripiano}`;
+    resultDiv.innerHTML = `<b>Coupon trovato:</b><br>${message.replace(/\n/g, '<br>')}`;
+  } else {
+    message = `Coupon: ${numero}`;
+    resultDiv.innerHTML = `<b>Numero:</b> ${numero} (non trovato nel CSV)`;
+  }
+
+  whatsappBtn.style.display = "inline-flex";
+  whatsappBtn.onclick = () => {
+    const url = `https://wa.me/?text=${encodeURIComponent(message)}`;
+    window.open(url, '_blank');
+  };
+}
+
+// --- Pulisci ---
+document.getElementById('clearBtn').addEventListener('click', function() {
+  searchInput.value = "";
+  resultDiv.innerHTML = "";
+  whatsappBtn.style.display = "none";
+});
+</script>
+</body>
+</html>
